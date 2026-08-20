@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>업무폴더 생성기</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --ink:#1b1f27; --muted:#6b7280; --line:#dfe3ea;
+  --accent:#1f3864; --accent-soft:#dbe6f4; --input:#fffbe9; --calc:#f3f4f6;
+  --ok:#1a7f37; --warn:#b42318; --warn-bg:#fdeceb; --shadow:0 1px 3px rgba(16,24,40,.08);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#14161a; --panel:#1c1f26; --ink:#e6e8ec; --muted:#9aa3b2; --line:#2c313b;
+    --accent:#9dc0ee; --accent-soft:#22303f; --input:#26241a; --calc:#22262e;
+    --ok:#5bc47a; --warn:#ff8a80; --warn-bg:#3a2320; --shadow:none;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.5 "맑은 고딕","Malgun Gothic",-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 18px 60px}
+
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:20px;margin:0;letter-spacing:-.2px}
+h1 small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:3px}
+.spacer{flex:1}
+
+button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--panel);
+  color:var(--ink);padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;
+  padding:11px 22px;font-size:15px}
+@media (prefers-color-scheme:dark){.primary{color:#11151c}}
+.primary:hover{filter:brightness(1.08)}
+.ghost{padding:6px 11px;font-size:13px;color:var(--muted)}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  box-shadow:var(--shadow);margin-bottom:14px}
+.panel > .body{padding:14px 16px}
+
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 16px}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:12px;font-weight:700;color:var(--muted)}
+.field .hint{font-size:11px;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--input);
+  border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%;min-width:0}
+input:focus,select,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+
+table{width:100%;min-width:1060px;border-collapse:collapse;table-layout:fixed}
+th{background:var(--accent);color:#fff;font-size:12px;font-weight:700;text-align:left;
+  padding:9px 8px;position:sticky;top:0;z-index:2}
+@media (prefers-color-scheme:dark){th{color:#11151c}}
+th:first-child{border-radius:12px 0 0 0}
+th:last-child{border-radius:0 12px 0 0}
+td{border-bottom:1px solid var(--line);padding:3px 5px;vertical-align:middle}
+tr.bad td{background:var(--warn-bg)}
+td input{background:var(--input);border:1px solid transparent;border-radius:6px;padding:6px 7px}
+td input:hover{border-color:var(--line)}
+.preview{font-size:12px;color:var(--muted);word-break:break-all;padding:4px 2px;
+  line-height:1.4}
+.badge{font-size:11px;font-weight:700;white-space:nowrap}
+.badge.ok{color:var(--ok)}
+.badge.no{color:var(--warn)}
+.del{border:none;background:none;color:var(--muted);font-size:16px;padding:2px 7px;line-height:1}
+.del:hover{color:var(--warn)}
+.tablewrap{overflow-x:auto;border-radius:12px}
+.col-date{width:116px}.col-kind{width:112px}.col-name{width:25%}
+.col-dept{width:106px}.col-owner{width:92px}
+.col-prev{width:30%}.col-stat{width:88px}.col-del{width:32px}
+
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:11px 16px;border-top:1px solid var(--line)}
+.count{font-weight:700}
+.count .warn{color:var(--warn)}
+.subs{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);
+  border-radius:999px;padding:4px 6px 4px 12px;font-size:12px}
+.chip button{border:none;background:none;padding:0 4px;color:var(--muted);font-size:14px;line-height:1}
+
+#log{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px;
+  background:var(--calc);border-radius:8px;padding:12px 14px;max-height:280px;overflow:auto;
+  margin:0}
+.note{font-size:12px;color:var(--muted);margin:10px 2px 0}
+.note b{color:var(--ink)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);
+  padding:0;max-width:min(680px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .body{padding:18px 20px}
+dialog h2{margin:0 0 10px;font-size:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>업무폴더 생성기
+      <small>업무를 한 줄씩 적으면 그대로 폴더가 만들어집니다</small></h1>
+    <div class="spacer"></div>
+    <button class="ghost" id="btnPaste">엑셀에서 붙여넣기</button>
+    <button class="ghost" id="btnCsv">CSV 내보내기</button>
+    <button class="ghost" id="btnClear">비우기</button>
+    <button id="btnBat">.bat 내려받기</button>
+    <button class="primary" id="btnRun">폴더 만들기</button>
+  </header>
+
+  <div class="panel"><div class="body settings">
+    <div class="field">
+      <label for="base">폴더생성경로</label>
+      <input id="base" spellcheck="false" placeholder="C:\Users\사용자\Desktop\작업폴더">
+      <span class="hint" id="baseHint">.bat 으로 만들 때 쓰는 위치입니다</span>
+    </div>
+    <div class="field">
+      <label for="rule">폴더명 규칙</label>
+      <input id="rule" spellcheck="false">
+      <span class="hint">{날짜} {작업구분} {작업명} {요청부서} {의뢰자}</span>
+    </div>
+    <div class="field">
+      <label for="dfmt">날짜 형식</label>
+      <select id="dfmt">
+        <option value="yymmdd">yymmdd — 221117</option>
+        <option value="yyyy-mm-dd">yyyy-mm-dd — 2022-11-17</option>
+        <option value="yyyymmdd">yyyymmdd — 20221117</option>
+        <option value="mmdd">mmdd — 1117</option>
+        <option value="yy.mm.dd">yy.mm.dd — 22.11.17</option>
+      </select>
+      <span class="hint" id="ruleEg"></span>
+    </div>
+    <div class="field">
+      <label for="subInput">하위 폴더 <span style="font-weight:400">(선택)</span></label>
+      <input id="subInput" spellcheck="false" placeholder="이름 적고 Enter · 예) 03_작업파일\원본">
+      <div class="subs" id="subList"></div>
+    </div>
+  </div></div>
+
+  <div class="panel">
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th class="col-date">날짜</th>
+          <th class="col-kind">작업구분</th>
+          <th class="col-name">작업명</th>
+          <th class="col-dept">요청부서</th>
+          <th class="col-owner">의뢰자</th>
+          <th class="col-prev">폴더명 미리보기</th>
+          <th class="col-stat">상태</th>
+          <th class="col-del"></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="bar">
+      <button id="btnAdd">+ 줄 추가</button>
+      <button class="ghost" id="btnToday">오늘 날짜 채우기</button>
+      <div class="spacer"></div>
+      <span class="count" id="count"></span>
+    </div>
+  </div>
+
+  <div class="panel"><div class="body">
+    <pre id="log">폴더 만들기를 누르면 결과가 여기에 표시됩니다.</pre>
+    <p class="note" id="modeNote"></p>
+  </div></div>
+
+</div>
+
+<datalist id="kinds"></datalist>
+<datalist id="depts"></datalist>
+
+<dialog id="pasteDlg"><div class="body">
+  <h2>엑셀에서 붙여넣기</h2>
+  <p class="note" style="margin-top:0">엑셀에서 <b>날짜 · 작업구분 · 작업명 · 요청부서 · 의뢰자</b> 순서로
+     여러 줄을 복사한 뒤 아래에 붙여넣으세요. 머리글 줄이 섞여 있어도 알아서 걸러 냅니다.</p>
+  <textarea id="pasteBox" rows="10" spellcheck="false"
+            placeholder="2022-11-17&#9;Youtube&#9;남양주 카페 추천 쇼츠 영상 제작&#9;영상제작실&#9;황윤경"></textarea>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+    <button id="pasteCancel">취소</button>
+    <button class="primary" id="pasteOk" style="padding:8px 16px;font-size:14px">가져오기</button>
+  </div>
+</div></dialog>
+
+<script>
+"use strict";
+
+/* ────────────────────────────────────────────────────────────────
+   폴더명 규칙 — 엑셀 수식 / tools/create_folders.py 와 같은 순서
+   ──────────────────────────────────────────────────────────────── */
+const ILLEGAL = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
+const MAX_PATH_WARN = 240;
+
+const DFMT_TOKENS = [['yyyy','Y'],['yy','y'],['mm','m'],['dd','d'],['m','m'],['d','d']];
+
+function parseDate(text){
+  if (!text) return null;
+  const t = String(text).trim();
+  let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) return {y:+m[1], m:+m[2], d:+m[3]};
+  m = t.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m) return {y:+m[1], m:+m[2], d:+m[3]};
+  m = t.match(/^(\d{2})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) return {y:2000 + +m[1], m:+m[2], d:+m[3]};
+  return null;
+}
+
+/** 엑셀 TEXT(날짜, 서식) 과 같은 결과 */
+function formatDate(text, fmt){
+  const d = parseDate(text);
+  if (!d) return String(text || '').trim();      // 날짜가 아니면 적은 그대로 쓴다
+  const pad = (n) => String(n).padStart(2, '0');
+  const part = {Y:String(d.y), y:pad(d.y % 100), m:pad(d.m), d:pad(d.d)};
+  let out = '', rest = fmt || 'yymmdd';
+  while (rest){
+    const hit = DFMT_TOKENS.find(([tok]) => rest.startsWith(tok));
+    if (hit){ out += part[hit[1]]; rest = rest.slice(hit[0].length); }
+    else { out += rest[0]; rest = rest.slice(1); }
+  }
+  return out;
+}
+
+/** 엑셀 TRIM — 앞뒤 공백 제거 + 사이의 연속 공백을 하나로 */
+const excelTrim = (s) => s.split(/\s+/).filter(Boolean).join(' ');
+
+function buildFolderName(rule, dfmt, job){
+  if (!job.name) return '';
+
+  let out = rule;
+  out = out.split('{날짜}').join(job.date ? formatDate(job.date, dfmt) : '');
+  out = out.split('{작업구분}').join(job.kind || '');
+  out = out.split('{작업명}').join(job.name || '');
+  out = out.split('{요청부서}').join(job.dept || '');
+  out = out.split('{의뢰자}').join(job.owner || '');
+
+  for (const ch of ILLEGAL) out = out.split(ch).join('');
+
+  for (let i = 0; i < 3; i++) out = out.split('__').join('_');
+  out = out.split('[_').join('[').split('_]').join(']');
+  out = excelTrim(out);
+
+  if (out.startsWith('_')) out = out.slice(1);
+  if (out.endsWith('_')) out = out.slice(0, -1);
+  return out;
+}
+
+/* ────────────────────────────────────────────────────────────────
+   상태
+   ──────────────────────────────────────────────────────────────── */
+const DEFAULTS = {
+  base: 'C:\\Users\\사용자\\Desktop\\작업폴더',
+  rule: '[{날짜}_{작업구분}]{작업명}_{요청부서}_{의뢰자}',
+  dfmt: 'yymmdd',
+  subs: [],
+  jobs: [
+    {date:'2022-11-17', kind:'Youtube', name:'남양주 카페 추천 쇼츠 영상 제작', dept:'영상제작실', owner:'황윤경'},
+    {date:'2022-11-25', kind:'Banner',  name:'12월 1주차 라이브방송 배너 제작', dept:'디자인팀',  owner:'김재령'},
+    {date:'2022-12-05', kind:'Report',  name:'22.11월 웹사이트 UX 분석 리포트 작성', dept:'UX팀', owner:'황영인'},
+  ],
+};
+const KINDS = ['Banner','Guide','Report','Instagram','SEO','Youtube','Keywords','기획','회의','기타'];
+const DEPTS = ['디자인팀','마케팅팀','UX팀','영상제작실','영업팀','기획팀'];
+const STORE = 'work-folder-creator/v1';
+const FIELDS = ['date','kind','name','dept','owner'];
+
+const blank = () => ({date:'', kind:'', name:'', dept:'', owner:''});
+
+let state = load();
+
+function load(){
+  try{
+    const raw = localStorage.getItem(STORE);
+    if (raw){
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.jobs)) return Object.assign({}, DEFAULTS, s);
+    }
+  }catch(e){ /* 저장된 값이 깨졌으면 기본값으로 */ }
+  return JSON.parse(JSON.stringify(DEFAULTS));
+}
+function save(){
+  try{ localStorage.setItem(STORE, JSON.stringify(state)); }catch(e){}
+}
+
+/* ────────────────────────────────────────────────────────────────
+   화면 그리기
+   ──────────────────────────────────────────────────────────────── */
+const $ = (id) => document.getElementById(id);
+const rowsEl = $('rows');
+
+function computed(){
+  const seen = new Map();
+  return state.jobs.map((job, i) => {
+    const folder = buildFolderName(state.rule, state.dfmt, job);
+    const key = folder.toLowerCase();
+    let status = '', bad = false;
+    if (folder){
+      if (seen.has(key)){ status = '이름 중복'; bad = true; }
+      else if (joinPath(state.base, folder).length > MAX_PATH_WARN){ status = '경로 너무 김'; bad = true; }
+      else if (!job.date){ status = '날짜 없음'; bad = true; }
+      else status = '준비됨';
+      if (!seen.has(key)) seen.set(key, i);
+    }
+    return {job, folder, status, bad, index:i};
+  });
+}
+
+function joinPath(base, ...parts){
+  const b = (base || '').replace(/[\\/]+$/, '');
+  return [b, ...parts].filter(Boolean).join('\\');
+}
+
+function render(){
+  const rows = computed();
+  rowsEl.textContent = '';
+
+  rows.forEach((r) => {
+    const tr = document.createElement('tr');
+    if (r.bad) tr.className = 'bad';
+
+    FIELDS.forEach((f) => {
+      const td = document.createElement('td');
+      const inp = document.createElement('input');
+      inp.value = r.job[f] || '';
+      inp.dataset.row = r.index;
+      inp.dataset.field = f;
+      if (f === 'date'){ inp.placeholder = 'YYYY-MM-DD'; inp.spellcheck = false; }
+      if (f === 'kind') inp.setAttribute('list', 'kinds');
+      if (f === 'dept') inp.setAttribute('list', 'depts');
+      if (f === 'name') inp.placeholder = '작업명 (필수)';
+      td.appendChild(inp);
+      tr.appendChild(td);
+    });
+
+    const pv = document.createElement('td');
+    pv.className = 'preview';
+    pv.textContent = r.folder || '—';
+    tr.appendChild(pv);
+
+    const st = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (r.bad ? 'no' : 'ok');
+    badge.textContent = r.status ? (r.bad ? '⚠ ' : '✔ ') + r.status : '';
+    st.appendChild(badge);
+    tr.appendChild(st);
+
+    const del = document.createElement('td');
+    const btn = document.createElement('button');
+    btn.className = 'del';
+    btn.textContent = '×';
+    btn.title = '이 줄 지우기';
+    btn.dataset.del = r.index;
+    del.appendChild(btn);
+    tr.appendChild(del);
+
+    rowsEl.appendChild(tr);
+  });
+
+  const ready = rows.filter((r) => r.folder).length;
+  const warn = rows.filter((r) => r.bad).length;
+  $('count').innerHTML = '만들 폴더 <b>' + ready + '</b> 개'
+    + (warn ? ' · <span class="warn">확인 필요 ' + warn + ' 건</span>' : '');
+
+  $('ruleEg').textContent = '예) ' + (rows.find((r) => r.folder)?.folder || '—');
+  save();
+}
+
+function renderSubs(){
+  const box = $('subList');
+  box.textContent = '';
+  state.subs.forEach((s, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.append(s);
+    const x = document.createElement('button');
+    x.textContent = '×';
+    x.title = '지우기';
+    x.onclick = () => { state.subs.splice(i, 1); renderSubs(); render(); };
+    chip.appendChild(x);
+    box.appendChild(chip);
+  });
+}
+
+/* ────────────────────────────────────────────────────────────────
+   입력 처리
+   ──────────────────────────────────────────────────────────────── */
+rowsEl.addEventListener('input', (e) => {
+  const t = e.target;
+  if (!t.dataset.field) return;
+  state.jobs[+t.dataset.row][t.dataset.field] = t.value;
+  const focus = {row:+t.dataset.row, field:t.dataset.field, pos:t.selectionStart};
+  render();
+  const again = rowsEl.querySelector('input[data-row="' + focus.row + '"][data-field="' + focus.field + '"]');
+  if (again){ again.focus(); try{ again.setSelectionRange(focus.pos, focus.pos); }catch(e){} }
+});
+
+rowsEl.addEventListener('click', (e) => {
+  if (e.target.dataset.del === undefined) return;
+  state.jobs.splice(+e.target.dataset.del, 1);
+  if (!state.jobs.length) state.jobs.push(blank());
+  render();
+});
+
+/* 표 안에 여러 줄을 붙여넣으면 줄 단위로 펼친다 */
+rowsEl.addEventListener('paste', (e) => {
+  const text = (e.clipboardData || window.clipboardData).getData('text');
+  if (!/[\t\n]/.test(text)) return;
+  e.preventDefault();
+  const start = +e.target.dataset.row || 0;
+  const rows = parseTable(text);
+  rows.forEach((r, i) => {
+    if (!state.jobs[start + i]) state.jobs[start + i] = blank();
+    FIELDS.forEach((f, c) => { if (r[c] !== undefined) state.jobs[start + i][f] = r[c]; });
+  });
+  render();
+});
+
+/** 탭으로 나뉜 표 문자열 → 줄 배열 (머리글 줄은 건너뛴다) */
+function parseTable(text){
+  return text.replace(/\r/g, '').split('\n')
+    .map((line) => line.split('\t').map((c) => c.trim()))
+    .filter((cells) => cells.some(Boolean))
+    .filter((cells) => !(cells[0] === '날짜' || cells[2] === '작업명'))
+    .map((cells) => {
+      const out = cells.slice(0, 5);
+      const d = parseDate(out[0]);
+      if (d) out[0] = d.y + '-' + String(d.m).padStart(2,'0') + '-' + String(d.d).padStart(2,'0');
+      return out;
+    });
+}
+
+$('btnAdd').onclick = () => { state.jobs.push(blank()); render();
+  rowsEl.querySelector('tr:last-child input')?.focus(); };
+
+$('btnToday').onclick = () => {
+  const n = new Date();
+  const today = n.getFullYear() + '-' + String(n.getMonth()+1).padStart(2,'0')
+              + '-' + String(n.getDate()).padStart(2,'0');
+  state.jobs.forEach((j) => { if (j.name && !j.date) j.date = today; });
+  render();
+};
+
+$('btnClear').onclick = () => {
+  if (!confirm('입력한 내용을 모두 지울까요?')) return;
+  state.jobs = [blank()];
+  render();
+};
+
+['base','rule','dfmt'].forEach((k) => {
+  $(k).addEventListener('input', () => { state[k] = $(k).value; render(); });
+});
+
+$('subInput').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const v = e.target.value.trim().replace(/^[\\/]+/, '');
+  if (v && !state.subs.includes(v)) state.subs.push(v);
+  e.target.value = '';
+  renderSubs(); render();
+});
+
+/* 엑셀에서 붙여넣기 창 */
+$('btnPaste').onclick = () => { $('pasteBox').value = ''; $('pasteDlg').showModal(); $('pasteBox').focus(); };
+$('pasteCancel').onclick = () => $('pasteDlg').close();
+$('pasteOk').onclick = () => {
+  const rows = parseTable($('pasteBox').value);
+  if (rows.length){
+    const keep = state.jobs.filter((j) => j.name);
+    state.jobs = keep.concat(rows.map((r) => {
+      const j = blank();
+      FIELDS.forEach((f, c) => { j[f] = r[c] || ''; });
+      return j;
+    }));
+    render();
+  }
+  $('pasteDlg').close();
+};
+
+$('btnCsv').onclick = () => {
+  const esc = (v) => '"' + String(v || '').split('"').join('""') + '"';
+  const head = ['날짜','작업구분','작업명','요청부서','의뢰자','폴더명'];
+  const body = computed().filter((r) => r.folder)
+    .map((r) => FIELDS.map((f) => esc(r.job[f])).concat(esc(r.folder)).join(','));
+  download('업무현황판.csv',
+    '\uFEFF' + [head.map(esc).join(',')].concat(body).join('\r\n'), 'text/csv');
+};
+
+function download(filename, text, mime){
+  const url = URL.createObjectURL(new Blob([text], {type:(mime||'text/plain') + ';charset=utf-8'}));
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ────────────────────────────────────────────────────────────────
+   폴더 만들기
+   ──────────────────────────────────────────────────────────────── */
+const CAN_PICK = typeof window.showDirectoryPicker === 'function';
+
+function log(text){ $('log').textContent = text; }
+
+function batText(){
+  const lines = ['@echo off', 'chcp 65001 > nul', 'echo.',
+                 'echo [업무폴더 생성기] 폴더를 만드는 중입니다...', 'echo.'];
+  computed().filter((r) => r.folder).forEach((r) => {
+    const dir = joinPath(state.base, r.folder);
+    const args = ['"' + dir + '"'].concat(state.subs.map((s) => '"' + dir + '\\' + s + '"'));
+    lines.push('mkdir ' + args.join(' '));
+  });
+  lines.push('echo.', 'echo 완료되었습니다.', 'explorer "' + state.base + '"', 'pause');
+  return lines.join('\r\n') + '\r\n';
+}
+
+async function makeWithPicker(){
+  const jobs = computed().filter((r) => r.folder);
+  if (!jobs.length){ log('만들 폴더가 없습니다. 작업명을 먼저 입력해 주세요.'); return; }
+
+  let root;
+  try{
+    root = await window.showDirectoryPicker({mode:'readwrite'});
+  }catch(err){
+    if (err && err.name === 'AbortError'){
+      log('취소했습니다.\n\n'
+        + '폴더를 고르는 창이 아예 뜨지 않았다면 «.bat 내려받기» 를 쓰세요.');
+      return;
+    }
+    // 브라우저가 막았거나 알 수 없는 오류면 .bat 으로 대신 해 준다
+    makeWithBat();
+    return;
+  }
+
+  const out = [];
+  let made = 0, skipped = 0, failed = 0;
+
+  for (const r of jobs){
+    try{
+      const existed = await exists(root, r.folder);
+      const handle = await root.getDirectoryHandle(r.folder, {create:true});
+      if (existed){ skipped++; } else { made++; out.push('  [생성] ' + r.folder); }
+      for (const sub of state.subs){
+        let cur = handle;
+        for (const part of sub.split(/[\\/]+/).filter(Boolean)){
+          cur = await cur.getDirectoryHandle(part, {create:true});
+        }
+      }
+    }catch(err){
+      failed++;
+      out.push('  [실패] ' + r.folder + '  (' + (err && err.message) + ')');
+    }
+  }
+
+  out.unshift('만드는 곳 : ' + root.name, '-'.repeat(56));
+  out.push('-'.repeat(56),
+           '새로 만든 폴더 ' + made + ' 개 · 이미 있어서 건너뛴 폴더 ' + skipped + ' 개'
+           + (failed ? ' · 실패 ' + failed + ' 개' : ''));
+  log(out.join('\n'));
+}
+
+async function exists(root, name){
+  try{ await root.getDirectoryHandle(name); return true; }
+  catch(e){ return false; }
+}
+
+function makeWithBat(){
+  const jobs = computed().filter((r) => r.folder);
+  if (!jobs.length){ log('만들 폴더가 없습니다. 작업명을 먼저 입력해 주세요.'); return; }
+  download('폴더생성.bat', batText(), 'application/bat');
+  log('폴더생성.bat 을 내려받았습니다.\n\n'
+    + '내려받은 폴더에서 «폴더생성.bat» 을 더블클릭하면\n'
+    + jobs.length + ' 개의 폴더가 만들어집니다.\n\n'
+    + '만들어질 위치 : ' + state.base);
+}
+
+$('btnRun').onclick = () => (CAN_PICK ? makeWithPicker() : makeWithBat());
+$('btnBat').onclick = makeWithBat;
+
+/* ────────────────────────────────────────────────────────────────
+   시작
+   ──────────────────────────────────────────────────────────────── */
+KINDS.forEach((k) => $('kinds').appendChild(new Option(k)));
+DEPTS.forEach((d) => $('depts').appendChild(new Option(d)));
+
+$('base').value = state.base;
+$('rule').value = state.rule;
+$('dfmt').value = state.dfmt;
+if (!state.jobs.length) state.jobs.push(blank());
+
+if (CAN_PICK){
+  $('btnRun').textContent = '폴더 만들기';
+  $('modeNote').innerHTML = '<b>폴더 직접 만들기</b>를 쓸 수 있는 브라우저입니다. '
+    + '버튼을 누르면 폴더를 고르는 창이 뜨고, 그 안에 바로 만들어집니다. '
+    + '위의 «폴더생성경로» 는 쓰이지 않습니다.';
+  $('baseHint').textContent = '폴더를 직접 고르므로 쓰이지 않습니다';
+}else{
+  $('btnRun').textContent = '폴더생성.bat 내려받기';
+  $('btnBat').style.display = 'none';
+  $('modeNote').innerHTML = '이 브라우저는 폴더를 직접 만드는 기능을 지원하지 않습니다 '
+    + '(Chrome · Edge 에서 열면 바로 만들 수 있습니다). '
+    + '대신 <b>폴더생성.bat</b> 을 내려받아 더블클릭하면 똑같이 만들어집니다.';
+}
+
+renderSubs();
+render();
+
+window.WFC = {buildFolderName, formatDate, parseDate, parseTable, batText, computed,
+              get state(){ return state; }, set state(v){ state = v; }, render, renderSubs, joinPath};
+</script>
+</body>
+</html>
