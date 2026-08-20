@@ -1,0 +1,11 @@
+# 엑셀 임시 파일
+~$*.xlsx
+~$*.xlsm
+
+# 파이썬
+__pycache__/
+*.py[cod]
+
+# OS
+.DS_Store
+Thumbs.db
