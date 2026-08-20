@@ -77,6 +77,12 @@ td input:hover{border-color:var(--line)}
 .count{font-weight:700}
 .count .warn{color:var(--warn)}
 .subs{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.pickrow{display:flex;align-items:center;gap:8px}
+.pickrow button{white-space:nowrap;padding:7px 12px}
+.dest{flex:1;min-width:0;background:var(--calc);border:1px solid var(--line);border-radius:7px;
+  padding:7px 9px;font-size:13px;color:var(--muted);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dest.set{color:var(--ok);font-weight:700}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);
   border-radius:999px;padding:4px 6px 4px 12px;font-size:12px}
 .chip button{border:none;background:none;padding:0 4px;color:var(--muted);font-size:14px;line-height:1}
@@ -103,15 +109,24 @@ dialog h2{margin:0 0 10px;font-size:16px}
     <button class="ghost" id="btnPaste">엑셀에서 붙여넣기</button>
     <button class="ghost" id="btnCsv">CSV 내보내기</button>
     <button class="ghost" id="btnClear">비우기</button>
-    <button id="btnBat">.bat 내려받기</button>
+    <button id="btnBat">명령 복사</button>
     <button class="primary" id="btnRun">폴더 만들기</button>
   </header>
 
   <div class="panel"><div class="body settings">
+    <div class="field" id="destField">
+      <label>저장 위치</label>
+      <div class="pickrow">
+        <button type="button" id="btnPick">폴더 선택</button>
+        <span class="dest" id="destName">고르지 않음</span>
+        <button type="button" class="ghost" id="btnPickClear" title="선택 해제">×</button>
+      </div>
+      <span class="hint" id="baseHint">한 번 고르면 다음에 열어도 그대로 씁니다</span>
+    </div>
     <div class="field">
-      <label for="base">폴더생성경로</label>
+      <label for="base">전체 경로 <span style="font-weight:400">(명령 복사용)</span></label>
       <input id="base" spellcheck="false" placeholder="C:\Users\사용자\Desktop\작업폴더">
-      <span class="hint" id="baseHint">.bat 으로 만들 때 쓰는 위치입니다</span>
+      <span class="hint">브라우저는 고른 폴더의 전체 경로를 몰라서, 명령을 복사할 때만 씁니다</span>
     </div>
     <div class="field">
       <label for="rule">폴더명 규칙</label>
@@ -131,7 +146,7 @@ dialog h2{margin:0 0 10px;font-size:16px}
     </div>
     <div class="field">
       <label for="subInput">하위 폴더 <span style="font-weight:400">(선택)</span></label>
-      <input id="subInput" spellcheck="false" placeholder="이름 적고 Enter · 예) 03_작업파일\원본">
+      <input id="subInput" spellcheck="false" placeholder="이름만 적고 Enter · 예) 01_기획">
       <div class="subs" id="subList"></div>
     </div>
   </div></div>
@@ -451,7 +466,17 @@ $('btnClear').onclick = () => {
 
 $('subInput').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  const v = e.target.value.trim().replace(/^[\\/]+/, '');
+  const raw = e.target.value.trim();
+  let v = raw.replace(/^[\\/]+/, '');
+  if (!v) return;
+
+  // 전체 경로를 붙여넣었으면 마지막 폴더 이름만 쓴다
+  if (/^[A-Za-z]:[\\/]/.test(v) || /^\\\\/.test(raw)){
+    v = v.split(/[\\/]+/).filter(Boolean).pop() || '';
+    log('하위 폴더 칸에는 «이름»만 적으면 됩니다.  예) 01_기획\n\n'
+      + '전체 경로를 붙여넣으셔서 마지막 폴더 이름인 «' + v + '» 만 넣었습니다.\n'
+      + '폴더를 만들 위치는 위쪽 «저장 위치»의 [폴더 선택] 으로 정합니다.');
+  }
   if (v && !state.subs.includes(v)) state.subs.push(v);
   e.target.value = '';
   renderSubs(); render();
@@ -492,11 +517,88 @@ function download(filename, text, mime){
 }
 
 /* ────────────────────────────────────────────────────────────────
-   폴더 만들기
+   저장 위치 — 한 번 고른 폴더를 기억해 둔다
+   브라우저는 보안 때문에 «경로 문자열»로는 폴더를 열 수 없어서,
+   고른 폴더의 손잡이(handle)를 IndexedDB 에 넣어 두고 다시 쓴다.
    ──────────────────────────────────────────────────────────────── */
 const CAN_PICK = typeof window.showDirectoryPicker === 'function';
+const IDB = {name:'work-folder-creator', store:'handles', key:'dest'};
+
+let dest = null;                     // FileSystemDirectoryHandle
 
 function log(text){ $('log').textContent = text; }
+
+function openDB(){
+  return new Promise((res, rej) => {
+    const q = indexedDB.open(IDB.name, 1);
+    q.onupgradeneeded = () => q.result.createObjectStore(IDB.store);
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => rej(q.error);
+  });
+}
+
+async function putHandle(handle){
+  try{
+    const db = await openDB();
+    await new Promise((res, rej) => {
+      const tx = db.transaction(IDB.store, 'readwrite');
+      const os = tx.objectStore(IDB.store);
+      if (handle) os.put(handle, IDB.key); else os.delete(IDB.key);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+  }catch(e){ /* 기억해 두지 못해도 이번 판에서는 쓸 수 있다 */ }
+}
+
+async function getHandle(){
+  try{
+    const db = await openDB();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction(IDB.store, 'readonly');
+      const q = tx.objectStore(IDB.store).get(IDB.key);
+      q.onsuccess = () => res(q.result || null);
+      q.onerror = () => rej(q.error);
+    });
+  }catch(e){ return null; }
+}
+
+function showDest(){
+  const el = $('destName');
+  if (!el) return;
+  el.textContent = dest ? dest.name : '고르지 않음';
+  el.classList.toggle('set', !!dest);
+  $('btnPickClear').style.display = dest ? '' : 'none';
+}
+
+async function pickDest(){
+  try{
+    dest = await window.showDirectoryPicker({mode:'readwrite'});
+  }catch(err){
+    if (!err || err.name !== 'AbortError'){
+      log('폴더를 고르지 못했습니다 : ' + (err && err.message));
+    }
+    return;
+  }
+  await putHandle(dest);
+  showDest();
+  log('저장 위치를 «' + dest.name + '» 로 정했습니다.\n\n'
+    + '이제 «폴더 만들기» 를 누르면 이 폴더 안에 바로 만들어집니다.\n'
+    + '다음에 다시 열어도 이 폴더를 기억합니다.');
+}
+
+/** 기억해 둔 폴더를 쓸 수 있는지 확인하고, 필요하면 권한을 다시 받는다 */
+async function ensureDest(){
+  if (!dest) return null;
+  const opt = {mode:'readwrite'};
+  try{
+    if (await dest.queryPermission(opt) === 'granted') return dest;
+    if (await dest.requestPermission(opt) === 'granted') return dest;
+  }catch(e){ /* 손잡이가 더는 쓸 수 없게 된 경우 */ }
+  return null;
+}
+
+/* ────────────────────────────────────────────────────────────────
+   폴더 만들기
+   ──────────────────────────────────────────────────────────────── */
 
 function batText(){
   const lines = ['@echo off', 'chcp 65001 > nul', 'echo.',
@@ -514,18 +616,22 @@ async function makeWithPicker(){
   const jobs = computed().filter((r) => r.folder);
   if (!jobs.length){ log('만들 폴더가 없습니다. 작업명을 먼저 입력해 주세요.'); return; }
 
-  let root;
-  try{
-    root = await window.showDirectoryPicker({mode:'readwrite'});
-  }catch(err){
-    if (err && err.name === 'AbortError'){
-      log('취소했습니다.\n\n'
-        + '폴더를 고르는 창이 아예 뜨지 않았다면 «.bat 내려받기» 를 쓰세요.');
+  let root = await ensureDest();          // 기억해 둔 폴더가 있으면 그대로 쓴다
+  if (!root){
+    try{
+      root = await window.showDirectoryPicker({mode:'readwrite'});
+      dest = root;
+      await putHandle(dest);
+      showDest();
+    }catch(err){
+      if (err && err.name === 'AbortError'){
+        log('취소했습니다.\n\n'
+          + '폴더를 고르는 창이 뜨지 않는다면 «명령 복사» 를 쓰세요.');
+        return;
+      }
+      copyCommands();                     // 막혔으면 명령 복사로 대신해 준다
       return;
     }
-    // 브라우저가 막았거나 알 수 없는 오류면 .bat 으로 대신 해 준다
-    makeWithBat();
-    return;
   }
 
   const out = [];
@@ -548,7 +654,7 @@ async function makeWithPicker(){
     }
   }
 
-  out.unshift('만드는 곳 : ' + root.name, '-'.repeat(56));
+  out.unshift('만드는 곳 : ' + root.name + ' 폴더', '-'.repeat(56));
   out.push('-'.repeat(56),
            '새로 만든 폴더 ' + made + ' 개 · 이미 있어서 건너뛴 폴더 ' + skipped + ' 개'
            + (failed ? ' · 실패 ' + failed + ' 개' : ''));
@@ -560,18 +666,59 @@ async function exists(root, name){
   catch(e){ return false; }
 }
 
-function makeWithBat(){
+/**
+ * 윈도우는 인터넷에서 내려받은 .bat 을 막아 버린다
+ * («인터넷 보안 설정으로 인해 파일을 복사할 수 없습니다»).
+ * 그래서 파일로 주지 않고 클립보드에 넣어 준다 —
+ * 메모장에서 직접 저장한 파일은 차단되지 않는다.
+ */
+async function copyCommands(){
   const jobs = computed().filter((r) => r.folder);
   if (!jobs.length){ log('만들 폴더가 없습니다. 작업명을 먼저 입력해 주세요.'); return; }
-  download('폴더생성.bat', batText(), 'application/bat');
-  log('폴더생성.bat 을 내려받았습니다.\n\n'
-    + '내려받은 폴더에서 «폴더생성.bat» 을 더블클릭하면\n'
-    + jobs.length + ' 개의 폴더가 만들어집니다.\n\n'
-    + '만들어질 위치 : ' + state.base);
+
+  const text = batText();
+  let ok = false;
+  try{
+    // 응답이 없는 브라우저가 있어 1.5초만 기다린다
+    await Promise.race([
+      navigator.clipboard.writeText(text),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500)),
+    ]);
+    ok = true;
+  }catch(e){}
+  if (!ok){
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try{ ok = document.execCommand('copy'); }catch(e){}
+    ta.remove();
+  }
+
+  log((ok ? '명령을 복사했습니다. 아래대로 하면 끝입니다.'
+          : '자동 복사가 안 됐습니다. 맨 아래 내용을 직접 복사하세요.') + '\n\n'
+    + '  1. 메모장을 엽니다\n'
+    + '  2. Ctrl+V 로 붙여넣습니다\n'
+    + '  3. 파일 → 다른 이름으로 저장\n'
+    + '     파일 이름 : 폴더생성.bat      인코딩 : UTF-8\n'
+    + '  4. 저장한 폴더생성.bat 을 더블클릭\n\n'
+    + '만들 폴더 : ' + jobs.length + ' 개\n'
+    + '만들어질 위치 : ' + state.base + '\n\n'
+    + '※ 파일로 내려받지 않는 이유 — 윈도우가 인터넷에서 받은 .bat 을 막습니다.\n'
+    + '   메모장에서 직접 저장한 파일은 막히지 않습니다.'
+    + (ok ? '' : '\n\n' + '-'.repeat(56) + '\n' + text));
 }
 
-$('btnRun').onclick = () => (CAN_PICK ? makeWithPicker() : makeWithBat());
-$('btnBat').onclick = makeWithBat;
+$('btnRun').onclick = () => (CAN_PICK ? makeWithPicker() : copyCommands());
+$('btnBat').onclick = copyCommands;
+$('btnPick').onclick = pickDest;
+$('btnPickClear').onclick = async () => {
+  dest = null;
+  await putHandle(null);
+  showDest();
+  log('저장 위치 선택을 지웠습니다. 다음에 «폴더 만들기» 를 누르면 다시 물어봅니다.');
+};
 
 /* ────────────────────────────────────────────────────────────────
    시작
@@ -586,23 +733,26 @@ if (!state.jobs.length) state.jobs.push(blank());
 
 if (CAN_PICK){
   $('btnRun').textContent = '폴더 만들기';
-  $('modeNote').innerHTML = '<b>폴더 직접 만들기</b>를 쓸 수 있는 브라우저입니다. '
-    + '버튼을 누르면 폴더를 고르는 창이 뜨고, 그 안에 바로 만들어집니다. '
-    + '위의 «폴더생성경로» 는 쓰이지 않습니다.';
-  $('baseHint').textContent = '폴더를 직접 고르므로 쓰이지 않습니다';
+  $('modeNote').innerHTML = '<b>저장 위치</b>에서 폴더를 한 번 고르면 그 폴더를 기억합니다. '
+    + '이후 «폴더 만들기» 를 누르면 묻지 않고 그 안에 바로 만들어집니다.';
+  getHandle().then((h) => { dest = h; showDest(); });
 }else{
-  $('btnRun').textContent = '폴더생성.bat 내려받기';
+  $('btnRun').textContent = '명령 복사';
   $('btnBat').style.display = 'none';
-  $('modeNote').innerHTML = '이 브라우저는 폴더를 직접 만드는 기능을 지원하지 않습니다 '
+  $('destField').style.display = 'none';
+  $('modeNote').innerHTML = '이 브라우저는 폴더를 직접 만드는 기능이 없습니다 '
     + '(Chrome · Edge 에서 열면 바로 만들 수 있습니다). '
-    + '대신 <b>폴더생성.bat</b> 을 내려받아 더블클릭하면 똑같이 만들어집니다.';
+    + '대신 <b>명령 복사</b> 로 명령을 받아 메모장에서 <b>폴더생성.bat</b> 으로 저장하면 똑같이 만들어집니다.';
 }
 
+showDest();
 renderSubs();
 render();
 
 window.WFC = {buildFolderName, formatDate, parseDate, parseTable, batText, computed,
-              get state(){ return state; }, set state(v){ state = v; }, render, renderSubs, joinPath};
+              get state(){ return state; }, set state(v){ state = v; },
+              get dest(){ return dest; },
+              render, renderSubs, joinPath, copyCommands, putHandle, getHandle};
 </script>
 </body>
 </html>
